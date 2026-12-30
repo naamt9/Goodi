@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>מפת מסעדות גודי — יחידה 8133</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .leaflet-container {
+      background: #0b1324;
+      font-family: inherit;
+    }
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      direction: rtl;
+      text-align: right;
+    }
+    #mapCanvas {
+      width: 100%;
+      height: 100%;
+      display: none;
+      cursor: grab;
+      background: #0b1324;
+    }
+    #mapCanvas:active { cursor: grabbing; }
+  </style>
+</head>
+<body class="bg-[#0f172a] text-[#f8fafc] min-h-screen flex flex-col">
+
+  <!-- Toast Message Box -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[10000] hidden bg-sky-400 text-slate-950 font-bold px-5 py-2.5 rounded-xl shadow-2xl text-sm"></div>
+
+  <!-- Header -->
+  <header class="bg-slate-950 border-b border-slate-800 px-3 sm:px-5 py-3 flex flex-col gap-3 sticky top-0 z-30">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 font-extrabold text-base">
+          G
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-extrabold text-white leading-tight">מפת מסעדות גודי — יחידה 8133</h1>
+          <p class="text-[11px] text-slate-400">איתור מהיר, שעות זכאות, דירוגים והערות חבר'ה בזמן אמת</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+        <span id="clockBadge" class="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-sky-300">שעה: --:--</span>
+        <span id="locBadge" class="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-slate-300">מיקום: לא הופעל</span>
+        <button id="openFbBtn" class="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-amber-300 hover:bg-slate-800 transition flex items-center gap-1.5">
+          <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>
+          <span id="syncBadgeText">מצב מקומי (Firebase)</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Search & Primary Controls -->
+    <div class="flex flex-wrap items-center gap-2">
+      <input id="searchInput" type="search" placeholder="חיפוש מסעדה / עיר / רחוב..."
+        class="flex-1 min-w-[180px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
+
+      <button id="nearMeBtn" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-sky-400 text-xs sm:text-sm font-semibold text-white transition">
+        📍 הכי קרוב אליי
+      </button>
+
+      <button id="openNowBtn" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-emerald-400 text-xs sm:text-sm font-semibold text-slate-200 transition">
+        🟢 פתוח עכשיו
+      </button>
+
+      <select id="kashrutFilter" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-400">
+        <option value="all">הכל (כשרות)</option>
+        <option value="meat">בשרי בלבד</option>
+        <option value="dairy">חלבי / ארומה</option>
+        <option value="pareve">פרווה</option>
+      </select>
+
+      <select id="priceFilter" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-400">
+        <option value="all">כל המחירים</option>
+        <option value="₪">₪ (חסכוני)</option>
+        <option value="₪₪">₪₪ (בינוני)</option>
+      </select>
+
+      <select id="sortSelect" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-400">
+        <option value="rating">מיון: דירוג יחידה</option>
+        <option value="distance">מיון: מרחק</option>
+        <option value="open">מיון: פתוחות עכשיו</option>
+        <option value="name">מיון: א-ב</option>
+      </select>
+
+      <button id="waExportBtn" class="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs sm:text-sm transition">
+        ייצוא לוואטסאפ
+      </button>
+
+      <button id="rouletteBtn" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs sm:text-sm transition">
+        🎲 הפתעה לצהריים
+      </button>
+    </div>
+
+    <!-- Quick Filter Chips -->
+    <div id="categoryChips" class="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs font-semibold">
+      <button data-cat="all" class="cat-chip px-3 py-1 rounded-full border border-sky-400 bg-sky-500/20 text-sky-300 shrink-0 transition">הכל</button>
+      <button data-cat="aroma" class="cat-chip px-3 py-1 rounded-full border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 shrink-0 transition">☕ ארומה</button>
+      <button data-cat="burgeranch" class="cat-chip px-3 py-1 rounded-full border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 shrink-0 transition">🍔 בורגראנץ'</button>
+      <button data-cat="mcdonalds" class="cat-chip px-3 py-1 rounded-full border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 shrink-0 transition">🍟 מקדונלד'ס</button>
+      <button data-cat="hummus" class="cat-chip px-3 py-1 rounded-full border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 shrink-0 transition">🧆 חומוס</button>
+      <button data-cat="burgers" class="cat-chip px-3 py-1 rounded-full border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 shrink-0 transition">🥩 המבורגרים</button>
+      <button data-cat="meat_street" class="cat-chip px-3 py-1 rounded-full border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 shrink-0 transition">🥙 בשרים/שווארמה</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
+    <!-- Map Pane -->
+    <section class="lg:col-span-7 flex flex-col bg-slate-900 border-b lg:border-b-0 lg:border-l border-slate-800 h-[360px] sm:h-[420px] lg:h-[calc(100vh-160px)] lg:sticky lg:top-[160px]">
+      <div class="bg-slate-950/90 border-b border-slate-800 px-3 py-2 flex items-center justify-between text-xs">
+        <div class="flex flex-wrap items-center gap-3 text-slate-300 font-medium">
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-red-500 inline-block"></span>בשרי</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span>חלבי / ארומה</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>נסגר בקרוב</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="toggleFallbackBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">מצב Canvas</button>
+          <button id="resetViewBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">איפוס מפה</button>
+        </div>
+      </div>
+      <div class="relative flex-1 w-full min-h-0">
+        <div id="leafletMap" class="w-full h-full"></div>
+        <canvas id="mapCanvas"></canvas>
+      </div>
+    </section>
+
+    <!-- Sidebar -->
+    <aside class="lg:col-span-5 flex flex-col bg-[#0f172a] min-h-0">
+      <div class="grid grid-cols-4 gap-2 p-3 border-b border-slate-800 bg-slate-950/50">
+        <div class="bg-[#1e293b] border border-slate-700/70 rounded-xl p-2 text-center">
+          <strong id="countShown" class="block text-lg font-extrabold text-sky-400">0</strong>
+          <span class="text-[11px] text-slate-400">מוצגות</span>
+        </div>
+        <div class="bg-[#1e293b] border border-slate-700/70 rounded-xl p-2 text-center">
+          <strong id="countOpen" class="block text-lg font-extrabold text-emerald-400">0</strong>
+          <span class="text-[11px] text-slate-400">פתוחות</span>
+        </div>
+        <div class="bg-[#1e293b] border border-slate-700/70 rounded-xl p-2 text-center">
+          <strong id="countSoon" class="block text-lg font-extrabold text-amber-400">0</strong>
+          <span class="text-[11px] text-slate-400">נסגרות בקרוב</span>
+        </div>
+        <div class="bg-[#1e293b] border border-slate-700/70 rounded-xl p-2 text-center">
+          <strong id="countMeat" class="block text-lg font-extrabold text-red-400">0</strong>
+          <span class="text-[11px] text-slate-400">בשרי</span>
+        </div>
+      </div>
+      <div id="placesList" class="p-3 flex flex-col gap-3"></div>
+    </aside>
+  </main>
+
+  <!-- Firebase Modal -->
+  <div id="fbModal" class="fixed inset-0 bg-black/75 hidden items-center justify-center z-[9999] p-4">
+    <div class="bg-[#1e293b] border border-slate-700 rounded-2xl max-w-lg w-full p-5 flex flex-col gap-3 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base sm:text-lg font-bold text-white">חיבור Firebase Firestore ליחידה</h2>
+        <button id="closeFbX" class="text-slate-400 hover:text-white text-2xl leading-none">&times;</button>
+      </div>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        הדבק את אובייקט ה-JSON של <code class="text-sky-300">firebaseConfig</code> כדי לסנכרן דירוגים (<code class="text-sky-300">goodi_ratings</code>), הערות (<code class="text-sky-300">goodi_notes</code>) ודיווחים (<code class="text-sky-300">goodi_reports</code>) בזמן אמת לכל חברי היחידה.
+      </p>
+      <textarea id="fbConfigInput" dir="ltr" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'
+        class="w-full h-32 bg-slate-950 border border-slate-700 rounded-xl p-3 font-mono text-xs text-sky-200 focus:outline-none focus:border-sky-400"></textarea>
+      <div class="flex items-center justify-end gap-2">
+        <button id="closeFbBtn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-slate-200">סגור</button>
+        <button id="saveFbBtn" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-sm font-bold text-slate-950">שמור והתחבר</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lunch Roulette Modal -->
+  <div id="rouletteModal" class="fixed inset-0 bg-black/75 hidden items-center justify-center z-[9999] p-4">
+    <div class="bg-[#1e293b] border border-amber-500/40 rounded-2xl max-w-md w-full p-5 flex flex-col gap-4 shadow-2xl text-center">
+      <div class="flex items-center justify-between">
+        <span class="text-sm font-extrabold text-amber-400">🎲 ההמלצה של הרולטה להיום</span>
+        <button id="closeRouletteX" class="text-slate-400 hover:text-white text-2xl leading-none">&times;</button>
+      </div>
+      <div id="rouletteBody" class="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col gap-2"></div>
+      <div class="flex items-center justify-center gap-2">
+        <button id="rouletteAgainBtn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-semibold text-white">🔄 תגריל שוב</button>
+        <button id="closeRouletteBtn" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-sm font-bold text-slate-950">סגור</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script>
+    // מסד הנתונים המלא (רמה ב + ארומה צה״ל + בורגראנץ' כשר + מקדונלד'ס כשר)
+    const PLACES = [
+      { id: "r_0", source: "רמה ב", city: "אור יהודה", name: "לחם בית אור יהודה", address: "בר לב חיים 10", kashrut: "meat", kashrutLabel: "בשרי", hours: "10:00-17:00", priceTier: "₪₪", priceRange: "₪45–₪85", lat: 32.0292, lng: 34.8619 },
+      { id: "r_1", source: "רמה ב", city: "אור יהודה", name: "חומוס אליהו אור יהודה", address: "המפעל 13", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-16:00", priceTier: "₪", priceRange: "₪35–₪58", lat: 32.0327, lng: 34.8541 },
+      { id: "r_2", source: "רמה ב", city: "אור יהודה", name: "אצל הטורקי", address: "הראשונים 2", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-23:30", priceTier: "₪₪", priceRange: "₪45–₪110", lat: 32.0228, lng: 34.8585 },
+      { id: "r_3", source: "רמה ב", city: "אילת", name: "כפות תמרים", address: "קיבוץ אילות 1", kashrut: "meat", kashrutLabel: "בשרי", hours: "07:00-20:30", priceTier: "₪₪", priceRange: "₪50–₪110", lat: 29.5637, lng: 34.9565 },
+      { id: "r_4", source: "רמה ב", city: "אילת", name: "באגט דולפין אילת", address: "שד התמרים", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-00:00", priceTier: "₪₪", priceRange: "₪45–₪80", lat: 29.5562, lng: 34.9432 },
+      { id: "r_9", source: "רמה ב", city: "אשדוד", name: "גט שניצל אשדוד", address: "הבנאים 5", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-16:00", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 31.8068, lng: 34.6494 },
+      { id: "r_10", source: "רמה ב", city: "באר יעקב", name: "ג'ק ביי בלאק", address: "שא נס 17", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-22:00", priceTier: "₪₪", priceRange: "₪54–₪74", lat: 31.9478, lng: 34.8396 },
+      { id: "r_12", source: "רמה ב", city: "באר שבע", name: "השיפודיה של ליברטי", address: "דוד המלך 13", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-23:00", priceTier: "₪₪", priceRange: "₪55–₪120", lat: 31.2468, lng: 34.7827 },
+      { id: "r_13", source: "רמה ב", city: "באר שבע", name: "שווארמה של רסקו", address: "רגר יצחק", kashrut: "meat", kashrutLabel: "בשרי", hours: "09:00-19:00", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 31.2494, lng: 34.8022 },
+      { id: "r_18", source: "רמה ב", city: "באר שבע", name: "בית הפול באר שבע תחנה מרכזית", address: "בן צבי יצחק 8", kashrut: "pareve", kashrutLabel: "פרווה", hours: "11:00-18:00", priceTier: "₪", priceRange: "₪30–₪55", lat: 31.2456, lng: 34.7975 },
+      { id: "r_21", source: "רמה ב", city: "באר שבע", name: "בלאק בר בורגר באר שבע", address: "קנטיקה 2", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:30-23:00", priceTier: "₪₪", priceRange: "₪54–₪74", lat: 31.2523, lng: 34.7953 },
+      { id: "r_26", source: "רמה ב", city: "באר שבע", name: "חומוס אליהו באר שבע שכונה ט", address: "שד ירושלים 4", kashrut: "pareve", kashrutLabel: "פרווה", hours: "11:00-18:00", priceTier: "₪", priceRange: "₪35–₪58", lat: 31.2476, lng: 34.8004 },
+      { id: "r_28", source: "רמה ב", city: "באר שבע", name: "פיצריית הגשר", address: "יעלים 14", kashrut: "dairy", kashrutLabel: "חלבי", hours: "11:00-23:00", priceTier: "₪₪", priceRange: "₪45–₪95", lat: 31.2480, lng: 34.7900 },
+      { id: "r_32", source: "רמה ב", city: "בני ברק", name: "בלאק קפה בני ברק", address: "בר כוכבא 23", kashrut: "dairy", kashrutLabel: "חלבי", hours: "07:00-16:00", priceTier: "₪₪", priceRange: "₪45–₪95", lat: 32.0894, lng: 34.8353 },
+      { id: "r_33", source: "רמה ב", city: "בני ברק", name: "סביח פרישמן בני ברק", address: "דרך בן גוריון 13", kashrut: "pareve", kashrutLabel: "פרווה", hours: "10:00-23:00", priceTier: "₪", priceRange: "₪28–₪48", lat: 32.0746, lng: 34.8259 },
+      { id: "r_35", source: "רמה ב", city: "בני ברק", name: "גולדיס בני ברק", address: "מצדה 9", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-00:00", priceTier: "₪₪", priceRange: "₪55–₪130", lat: 32.0836, lng: 34.8311 },
+      { id: "r_45", source: "רמה ב", city: "גבעתיים", name: "חומוס גבעתיים", address: "ויצמן 10", kashrut: "pareve", kashrutLabel: "פרווה", hours: "11:00-15:00", priceTier: "₪", priceRange: "₪35–₪58", lat: 32.0719, lng: 34.8087 },
+      { id: "r_48", source: "רמה ב", city: "הרצליה", name: "בורגרים הרצליה", address: "משכית 32", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:30-22:00", priceTier: "₪₪", priceRange: "₪54–₪74", lat: 32.1721, lng: 34.8390 },
+      { id: "r_49", source: "רמה ב", city: "הרצליה", name: "חומוס אליהו הרצליה פיתוח", address: "משכית 32", kashrut: "pareve", kashrutLabel: "פרווה", hours: "11:00-18:00", priceTier: "₪", priceRange: "₪35–₪58", lat: 32.1585, lng: 34.8439 },
+      { id: "r_54", source: "רמה ב", city: "חדרה", name: "פיצה יאנו", address: "חטיבת הנח\"ל 4", kashrut: "dairy", kashrutLabel: "חלבי", hours: "09:00-23:59", priceTier: "₪₪", priceRange: "₪45–₪95", lat: 32.4372, lng: 34.9182 },
+      { id: "r_58", source: "רמה ב", city: "חיפה", name: "ווק סטריט חיפה", address: "שד הנשיא 129", kashrut: "meat", kashrutLabel: "בשרי", hours: "10:00-22:00", priceTier: "₪₪", priceRange: "₪48–₪82", lat: 32.7993, lng: 34.9932 },
+      { id: "r_60", source: "רמה ב", city: "חיפה", name: "שווארמה גארדן", address: "שד אבא חושי", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-17:00", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 32.7897, lng: 34.9973 },
+      { id: "r_62", source: "רמה ב", city: "חיפה", name: "שווארמה פלפלת חיפה", address: "ההגנה 20", kashrut: "meat", kashrutLabel: "בשרי", hours: "10:00-23:00", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 32.7838, lng: 34.9850 },
+      { id: "r_71", source: "רמה ב", city: "ירושלים", name: "פינתי תחנה מרכזית ירושלים", address: "יפו 224", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-22:30", priceTier: "₪₪", priceRange: "₪45–₪85", lat: 31.7889, lng: 35.2031 },
+      { id: "r_74", source: "רמה ב", city: "ירושלים", name: "ניו דלי ירושלים - מחנה יהודה", address: "אגריפס 62", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-00:00", priceTier: "₪₪", priceRange: "₪45–₪80", lat: 31.7845, lng: 35.2129 },
+      { id: "r_80", source: "רמה ב", city: "מודיעין", name: "ניו דלי מודיעין - ישפרו", address: "המכונאי 2", kashrut: "meat", kashrutLabel: "בשרי", hours: "10:00-21:00", priceTier: "₪₪", priceRange: "₪45–₪80", lat: 31.8942, lng: 35.0033 },
+      { id: "r_82", source: "רמה ב", city: "מודיעין", name: "שווארמה רפאל", address: "דם המכבים 42", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-23:00", priceTier: "₪₪", priceRange: "₪45–₪78", lat: 31.9059, lng: 35.0061 },
+      { id: "r_90", source: "רמה ב", city: "נתניה", name: "בורגרס בר נתניה", address: "דמארי שושנה 10", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-23:45", priceTier: "₪₪", priceRange: "₪54–₪74", lat: 32.3293, lng: 34.8452 },
+      { id: "r_99", source: "רמה ב", city: "פתח תקווה", name: "בטר בורגר", address: "רוטשילד 83", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-18:00", priceTier: "₪₪", priceRange: "₪54–₪74", lat: 32.0793, lng: 34.8899 },
+      { id: "r_126", source: "רמה ב", city: "ראשון לציון", name: "חומוס אליהו ראשונים", address: "נים 2", kashrut: "pareve", kashrutLabel: "פרווה", hours: "11:00-15:00", priceTier: "₪", priceRange: "₪35–₪58", lat: 31.9759, lng: 34.7953 },
+      { id: "r_132", source: "רמה ב", city: "רמת גן", name: "מאמאלה ר\"ג", address: "דרך אבא הלל 7", kashrut: "dairy", kashrutLabel: "חלבי", hours: "11:00-16:00", priceTier: "₪₪", priceRange: "₪45–₪95", lat: 32.0738, lng: 34.8150 },
+      { id: "r_134", source: "רמה ב", city: "רמת גן", name: "מפגש שמש", address: "ז'בוטינסקי 155", kashrut: "meat", kashrutLabel: "בשרי", hours: "07:00-00:00", priceTier: "₪₪", priceRange: "₪45–₪78", lat: 32.0732, lng: 34.8269 },
+      { id: "r_140", source: "רמה ב", city: "תל אביב", name: "שניצליה קרליבך", address: "קרליבך 10", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-20:00", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 32.0672, lng: 34.7845 },
+      { id: "r_144", source: "רמה ב", city: "תל אביב", name: "סביח פרישמן", address: "אבן גבירול 64", kashrut: "pareve", kashrutLabel: "פרווה", hours: "11:00-20:00", priceTier: "₪", priceRange: "₪28–₪48", lat: 32.0802, lng: 34.7811 },
+      { id: "r_145", source: "רמה ב", city: "תל אביב", name: "חומוס אליהו תל אביב שרונה", address: "אלוף מגן קלמן 5", kashrut: "pareve", kashrutLabel: "פרווה", hours: "09:00-20:00", priceTier: "₪", priceRange: "₪35–₪58", lat: 32.0725, lng: 34.7871 },
+      { id: "r_150", source: "רמה ב", city: "תל אביב", name: "רולדין אבן גבירול", address: "אבן גבירול 24", kashrut: "dairy", kashrutLabel: "חלבי", hours: "08:00-20:00", priceTier: "₪₪", priceRange: "₪45–₪95", lat: 32.0751, lng: 34.7819 },
+      { id: "r_156", source: "רמה ב", city: "תל אביב", name: "בורגרים קרליבך", address: "קרליבך 25", kashrut: "meat", kashrutLabel: "בשרי", hours: "10:30-22:45", priceTier: "₪₪", priceRange: "₪54–₪74", lat: 32.0679, lng: 34.7852 },
+      { id: "a_0", source: "ארומה (צה״ל)", city: "פתח תקווה", name: "ארומה אבנת פתח תקווה", address: "ז'בוטינסקי 72", kashrut: "dairy", kashrutLabel: "חלבי", hours: "07:00-22:00", priceTier: "₪", priceRange: "₪20–₪48", lat: 32.0921, lng: 34.8648 },
+      { id: "a_2", source: "ארומה (צה״ל)", city: "אור יהודה", name: "ארומה אור יהודה", address: "אור יהודה", kashrut: "dairy", kashrutLabel: "חלבי", hours: "07:00-22:00", priceTier: "₪", priceRange: "₪20–₪48", lat: 32.0266, lng: 34.8638 },
+      { id: "a_10", source: "ארומה (צה״ל)", city: "אשדוד", name: "ארומה אשדוד", address: "אשדוד", kashrut: "dairy", kashrutLabel: "חלבי", hours: "07:00-22:00", priceTier: "₪", priceRange: "₪20–₪48", lat: 31.8039, lng: 34.6629 },
+      { id: "a_28", source: "ארומה (צה״ל)", city: "ירושלים", name: "ארומה ירושלים תחנה מרכזית", address: "יפו 224", kashrut: "dairy", kashrutLabel: "חלבי", hours: "06:30-22:30", priceTier: "₪", priceRange: "₪20–₪48", lat: 31.7892, lng: 35.2034 },
+      { id: "a_50", source: "ארומה (צה״ל)", city: "תל אביב", name: "ארומה קרליבך ת\"א", address: "קרליבך 20", kashrut: "dairy", kashrutLabel: "חלבי", hours: "07:00-22:00", priceTier: "₪", priceRange: "₪20–₪48", lat: 32.0680, lng: 34.7848 },
+      { id: "a_57", source: "ארומה (צה״ל)", city: "רמת גן", name: "ארומה תל השומר", address: "שיבא תל השומר", kashrut: "dairy", kashrutLabel: "חלבי", hours: "07:00-21:00", priceTier: "₪", priceRange: "₪20–₪48", lat: 32.0462, lng: 34.8425 },
+      { id: "br_0", source: "בורגראנץ' כשר", city: "אילת", name: "בורגראנץ' אילת (כשר)", address: "שד' התמרים 3", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-23:00", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 29.5577, lng: 34.9519 },
+      { id: "br_2", source: "בורגראנץ' כשר", city: "ראשון לציון", name: "בורגראנץ' רוטשילד ראשל\"צ", address: "רוטשילד 45", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-22:30", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 31.9640, lng: 34.8016 },
+      { id: "br_5", source: "בורגראנץ' כשר", city: "ירושלים", name: "בורגראנץ' קניון מלחה (מהדרין)", address: "אגודת ספורט בית\"ר 1", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-22:00", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 31.7517, lng: 35.1873 },
+      { id: "br_11", source: "בורגראנץ' כשר", city: "באר שבע", name: "בורגראנץ' ביג באר שבע", address: "חיל ההנדסה 1", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-22:30", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 31.2450, lng: 34.8120 },
+      { id: "br_15", source: "בורגראנץ' כשר", city: "פתח תקווה", name: "בורגראנץ' הקניון הגדול (מהדרין)", address: "ז'בוטינסקי 72", kashrut: "meat", kashrutLabel: "בשרי", hours: "11:00-22:00", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 32.0920, lng: 34.8645 },
+      { id: "br_20", source: "בורגראנץ' כשר", city: "תל אביב", name: "בורגראנץ' קניון עזריאלי (מהדרין)", address: "דרך מנחם בגין 132", kashrut: "meat", kashrutLabel: "בשרי", hours: "10:30-22:00", priceTier: "₪₪", priceRange: "₪45–₪75", lat: 32.0741, lng: 34.7922 },
+      { id: "mc_0", source: "מקדונלד'ס כשר", city: "אור יהודה", name: "מקדונלד'ס MINI נווה רבין (כשר)", address: "נווה רבין", kashrut: "meat", kashrutLabel: "בשרי", hours: "10:00-23:00", priceTier: "₪₪", priceRange: "₪45–₪70", lat: 32.0320, lng: 34.8630 },
+      { id: "mc_1", source: "מקדונלד'ס כשר", city: "נתיבות", name: "מקדונלד'ס GT סנטר נתיבות (כשר)", address: "GT סנטר", kashrut: "meat", kashrutLabel: "בשרי", hours: "10:00-22:30", priceTier: "₪₪", priceRange: "₪45–₪70", lat: 31.4230, lng: 34.5950 },
+      { id: "mc_4", source: "מקדונלד'ס כשר", city: "פתח תקווה", name: "מקדונלד'ס רוטשילד פתח תקווה (כשר)", address: "רוטשילד 182", kashrut: "meat", kashrutLabel: "בשרי", hours: "10:00-23:00", priceTier: "₪₪", priceRange: "₪45–₪70", lat: 32.0841, lng: 34.8878 },
+      { id: "mc_5", source: "מקדונלד'ס כשר", city: "ראש העין", name: "מקדונלד'ס ראש העין (כשר)", address: "מבצע בזק 1", kashrut: "meat", kashrutLabel: "בשרי", hours: "10:00-22:30", priceTier: "₪₪", priceRange: "₪45–₪70", lat: 32.0956, lng: 34.9566 }
+    ];
+
+    let ratings = {
+      "r_145": { sum: 19, count: 4 },
+      "r_144": { sum: 14, count: 3 },
+      "r_21": { sum: 9, count: 2 },
+      "r_74": { sum: 5, count: 1 }
+    };
+    let notesMap = {
+      "r_145": ["שירות מהיר בצהריים, אחלה צ'יפס"],
+      "r_144": ["חניה מעט בעייתית ליד אבן גבירול"]
+    };
+
+    try {
+      const savedR = JSON.parse(localStorage.getItem("goodi_proto_ratings_8133") || "null");
+      if (savedR) ratings = savedR;
+      const savedN = JSON.parse(localStorage.getItem("goodi_proto_notes_8133") || "null");
+      if (savedN) notesMap = savedN;
+    } catch (e) {}
+
+    let userLoc = null;
+    let onlyOpenNow = false;
+    let activeCategory = "all";
+    let currentFiltered = [];
+    let db = null;
+
+    let lMap = null;
+    let markersLayer = null;
+    let useCanvasFallback = false;
+    let view = { lat: 31.85, lng: 34.85, scale: 140 };
+    let drag = null;
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => t.classList.add("hidden"), 2500);
+    }
+
+    function initMap() {
+      try {
+        if (window.L && typeof L.map === "function") {
+          lMap = L.map("leafletMap").setView([31.85, 34.85], 8);
+          L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            attribution: "&copy; OpenStreetMap"
+          }).addTo(lMap);
+          markersLayer = (typeof L.markerClusterGroup === "function")
+            ? L.markerClusterGroup({ maxClusterRadius: 45, showCoverageOnHover: false })
+            : L.layerGroup();
+          markersLayer.addTo(lMap);
+          setTimeout(() => { try { lMap.invalidateSize(); } catch (e) {} }, 250);
+          return;
+        }
+      } catch (e) {}
+      enableCanvasFallback();
+    }
+
+    function enableCanvasFallback() {
+      useCanvasFallback = true;
+      const lm = document.getElementById("leafletMap");
+      const cv = document.getElementById("mapCanvas");
+      if (lm) lm.style.display = "none";
+      if (cv) cv.style.display = "block";
+      drawCanvasMap();
+    }
+
+    function disableCanvasFallback() {
+      if (!lMap) {
+        showToast("מפת Leaflet לא זמינה ברשת זו");
+        return;
+      }
+      useCanvasFallback = false;
+      document.getElementById("mapCanvas").style.display = "none";
+      document.getElementById("leafletMap").style.display = "block";
+      setTimeout(() => { try { lMap.invalidateSize(); } catch (e) {} }, 150);
+    }
+
+    function drawCanvasMap() {
+      const c = document.getElementById("mapCanvas");
+      if (!c) return;
+      const rect = c.getBoundingClientRect();
+      const w = Math.max(300, Math.floor(rect.width || 600));
+      const h = Math.max(260, Math.floor(rect.height || 360));
+      if (c.width !== w || c.height !== h) {
+        c.width = w;
+        c.height = h;
+      }
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#0b1324";
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(148,163,184,0.12)";
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx < w; gx += 60) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+      }
+      for (let gy = 0; gy < h; gy += 60) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+      }
+
+      const coast = [[33.08,35.10],[32.83,34.98],[32.32,34.84],[32.08,34.76],[31.80,34.64],[31.25,34.25],[29.55,34.95]];
+      ctx.strokeStyle = "rgba(56,189,248,0.4)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      coast.forEach((pt, idx) => {
+        const x = w / 2 + (pt[1] - view.lng) * view.scale;
+        const y = h / 2 - (pt[0] - view.lat) * view.scale * 1.15;
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      currentFiltered.forEach(p => {
+        const x = w / 2 + (p.lng - view.lng) * view.scale;
+        const y = h / 2 - (p.lat - view.lat) * view.scale * 1.15;
+        ctx.beginPath();
+        ctx.arc(x, y, p._status && p._status.state === "closed" ? 4.5 : 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = (p._status && p._status.state === "soon") ? "#f59e0b" : (p.kashrut === "meat" ? "#ef4444" : "#3b82f6");
+        ctx.fill();
+      });
+    }
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371, toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function getIsraelNowMinutes() {
+      const now = new Date();
+      let hh = now.getHours(), mm = now.getMinutes();
+      try {
+        const parts = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit", hour12: false
+        }).formatToParts(now);
+        hh = parseInt(parts.find(p => p.type === "hour").value, 10) % 24;
+        mm = parseInt(parts.find(p => p.type === "minute").value, 10);
+      } catch (e) {}
+      document.getElementById("clockBadge").textContent =
+        "שעה: " + String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+      return hh * 60 + mm;
+    }
+
+    function getOpenStatus(hoursStr, nowMin) {
+      const m = String(hoursStr || "").trim().match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/);
+      if (!m) return { state: "unknown", label: "לפי סניף" };
+      const start = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+      let end = parseInt(m[3], 10) * 60 + parseInt(m[4], 10);
+      if (end === 0) end = 24 * 60;
+      const isOpen = end > start ? (nowMin >= start && nowMin < end) : (nowMin >= start || nowMin < end);
+      if (!isOpen) return { state: "closed", label: "סגור עכשיו" };
+      const rem = end >= nowMin ? (end - nowMin) : (24 * 60 - nowMin + end);
+      if (rem <= 45) return { state: "soon", label: "נסגר בקרוב (" + rem + " דק׳)" };
+      return { state: "open", label: "פתוח עכשיו" };
+    }
+
+    function getAvg(id) {
+      const r = ratings[id];
+      return (!r || !r.count) ? { avg: 0, count: 0 } : { avg: +(r.sum / r.count).toFixed(1), count: r.count };
+    }
+
+    function matchesCategory(p, cat) {
+      if (cat === "all") return true;
+      const s = (p.name + " " + p.source).toLowerCase();
+      if (cat === "aroma") return s.includes("ארומה");
+      if (cat === "burgeranch") return s.includes("בורגראנץ");
+      if (cat === "mcdonalds") return s.includes("מקדונלד");
+      if (cat === "hummus") return s.includes("חומוס") || s.includes("פול") || s.includes("משוואשה");
+      if (cat === "burgers") return s.includes("בורגר") || s.includes("בלאק בר") || s.includes("ג'ק ביי בלאק");
+      if (cat === "meat_street") return s.includes("שווארמה") || s.includes("פלאפל") || s.includes("שניצל") || s.includes("שיפוד") || s.includes("באגט") || s.includes("פיתה") || s.includes("טורקי") || s.includes("גולדיס");
+      return true;
+    }
+
+    function connectFirebase(rawJson) {
+      try {
+        if (!rawJson || !window.firebase) return;
+        const cfg = JSON.parse(rawJson);
+        const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg);
+        db = firebase.firestore(app);
+
+        db.collection("goodi_ratings").onSnapshot(snap => {
+          const next = {};
+          snap.forEach(d => { next[d.id] = d.data(); });
+          ratings = { ...ratings, ...next };
+          document.getElementById("syncBadgeText").textContent = "מחובר ל-Firebase";
+          document.getElementById("syncDot").className = "w-2 h-2 rounded-full bg-emerald-400 inline-block";
+          render();
+        }, () => {
+          document.getElementById("syncBadgeText").textContent = "שגיאת הרשאות Firestore";
+          document.getElementById("syncDot").className = "w-2 h-2 rounded-full bg-red-400 inline-block";
+        });
+
+        db.collection("goodi_notes").onSnapshot(snap => {
+          const nextNotes = {};
+          snap.forEach(d => {
+            const data = d.data();
+            if (Array.isArray(data.items)) nextNotes[d.id] = data.items;
+          });
+          notesMap = { ...notesMap, ...nextNotes };
+          render();
+        });
+      } catch (e) {
+        document.getElementById("syncBadgeText").textContent = "שגיאת Config";
+        document.getElementById("syncDot").className = "w-2 h-2 rounded-full bg-red-400 inline-block";
+      }
+    }
+
+    window.ratePlace = function(id, score) {
+      if (db) {
+        const ref = db.collection("goodi_ratings").doc(id);
+        db.runTransaction(tx => tx.get(ref).then(snap => {
+          const cur = snap.exists ? snap.data() : { sum: 0, count: 0 };
+          tx.set(ref, { sum: (cur.sum || 0) + score, count: (cur.count || 0) + 1 });
+        })).then(() => showToast("הדירוג סונכרן לכל היחידה (+" + score + ") ⭐"))
+          .catch(() => showToast("שגיאה בשמירת דירוג ב-Firebase"));
+        return;
+      }
+      const cur = ratings[id] || { sum: 0, count: 0 };
+      cur.sum += score;
+      cur.count += 1;
+      ratings[id] = cur;
+      try { localStorage.setItem("goodi_proto_ratings_8133", JSON.stringify(ratings)); } catch (e) {}
+      showToast("הדירוג נשמר מקומית (+" + score + ") ⭐");
+      render();
+    };
+
+    window.addNote = function(id) {
+      const inp = document.getElementById("note_" + id);
+      if (!inp) return;
+      const txt = inp.value.trim();
+      if (!txt) return;
+      const arr = [txt, ...(notesMap[id] || [])].slice(0, 8);
+      notesMap[id] = arr;
+      try { localStorage.setItem("goodi_proto_notes_8133", JSON.stringify(notesMap)); } catch (e) {}
+      inp.value = "";
+      if (db) {
+        db.collection("goodi_notes").doc(id).set({ items: arr, updatedAt: Date.now() }, { merge: true })
+          .then(() => showToast("ההערה פורסמה לכל היחידה!"))
+          .catch(() => showToast("נשמר מקומית (שגיאה ב-Firebase)"));
+      } else {
+        showToast("ההערה נוספה מקומית!");
+      }
+      render();
+    };
+
+    window.reportPlace = function(id, name, city) {
+      if (db) {
+        try { db.collection("goodi_reports").add({ placeId: id, name, city, createdAt: Date.now() }); } catch (e) {}
+      }
+      const msg = encodeURIComponent(`דיווח על שינוי במפת גודי (8133):\nמסעדה: ${name} (${city})\nפרטי השינוי: `);
+      window.open("https://wa.me/?text=" + msg, "_blank", "noopener");
+      showToast("נפתח וואטסאפ לדיווח על שינוי");
+    };
+
+    window.focusPlace = function(lat, lng) {
+      if (lMap && !useCanvasFallback) {
+        lMap.setView([lat, lng], 15);
+      } else {
+        view = { lat, lng, scale: 650 };
+        drawCanvasMap();
+      }
+      if (window.innerWidth < 1024) window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+
+    function render() {
+      const nowMin = getIsraelNowMinutes();
+      const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+      const k = document.getElementById("kashrutFilter").value;
+      const pr = document.getElementById("priceFilter").value;
+      const sort = document.getElementById("sortSelect").value;
+
+      let filtered = PLACES.map(p => ({
+        ...p,
+        _status: getOpenStatus(p.hours, nowMin),
+        _dist: userLoc ? haversineKm(userLoc.lat, userLoc.lng, p.lat, p.lng) : null
+      })).filter(p => {
+        if (onlyOpenNow && p._status.state !== "open" && p._status.state !== "soon") return false;
+        if (k !== "all" && p.kashrut !== k) return false;
+        if (pr !== "all" && p.priceTier !== pr) return false;
+        if (!matchesCategory(p, activeCategory)) return false;
+        if (q && !(p.name + " " + p.city + " " + p.address).toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const statusRank = { open: 0, soon: 1, unknown: 2, closed: 3 };
+      filtered.sort((a, b) => {
+        if (sort === "distance" && a._dist != null && b._dist != null) return a._dist - b._dist;
+        if (sort === "open") return statusRank[a._status.state] - statusRank[b._status.state];
+        if (sort === "rating") {
+          const ra = getAvg(a.id), rb = getAvg(b.id);
+          return (rb.avg - ra.avg) || (rb.count - ra.count);
+        }
+        return a.name.localeCompare(b.name, "he");
+      });
+
+      currentFiltered = filtered;
+      document.getElementById("countShown").textContent = filtered.length;
+      document.getElementById("countOpen").textContent = filtered.filter(p => p._status.state === "open").length;
+      document.getElementById("countSoon").textContent = filtered.filter(p => p._status.state === "soon").length;
+      document.getElementById("countMeat").textContent = filtered.filter(p => p.kashrut === "meat").length;
+
+      if (markersLayer) {
+        try {
+          markersLayer.clearLayers();
+          filtered.forEach(p => {
+            const col = p._status.state === "soon" ? "#f59e0b" : (p.kashrut === "meat" ? "#ef4444" : "#3b82f6");
+            const waze = "https://waze.com/ul?q=" + encodeURIComponent(p.name + " " + p.address + " " + p.city) + "&navigate=yes";
+            L.circleMarker([p.lat, p.lng], {
+              radius: p._status.state === "closed" ? 6 : 8,
+              fillColor: col, color: "#0f172a", weight: 2,
+              fillOpacity: p._status.state === "closed" ? 0.45 : 0.95
+            }).bindPopup(
+              `<div class="text-sm leading-relaxed">
+                <strong class="text-sky-300">${p.name}</strong><br/>
+                <span class="text-slate-300">${p.city} · ${p.address}</span><br/>
+                <span>${p._status.label} · ${p.priceRange}</span><br/>
+                <a href="${waze}" target="_blank" rel="noopener" class="inline-block mt-1.5 px-2.5 py-1 rounded bg-sky-500 text-slate-950 font-bold text-xs no-underline">נווט עם Waze</a>
+              </div>`
+            ).addTo(markersLayer);
+          });
+        } catch (e) {}
+      }
+      if (useCanvasFallback) drawCanvasMap();
+
+      const list = document.getElementById("placesList");
+      list.innerHTML = "";
+      if (!filtered.length) {
+        list.innerHTML = `<div class="bg-[#1e293b] border border-slate-700 rounded-xl p-6 text-center text-slate-400 text-sm">לא נמצאו מסעדות התואמות לסינון הנוכחי.</div>`;
+        return;
+      }
+
+      filtered.forEach(p => {
+        const r = getAvg(p.id);
+        const notes = notesMap[p.id] || [];
+        const waze = "https://waze.com/ul?q=" + encodeURIComponent(p.name + " " + p.address + " " + p.city) + "&navigate=yes";
+        const gmaps = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(p.name + " " + p.address + " " + p.city);
+
+        const statusClasses = {
+          open: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
+          soon: "bg-amber-500/20 text-amber-300 border-amber-500/30",
+          closed: "bg-red-500/15 text-red-300 border-red-500/30",
+          unknown: "bg-slate-700/40 text-slate-300 border-slate-600/40"
+        }[p._status.state];
+
+        const kashrutClasses = p.kashrut === "meat"
+          ? "bg-red-500/20 text-red-300 border-red-500/30"
+          : (p.kashrut === "dairy" ? "bg-blue-500/20 text-blue-300 border-blue-500/30" : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30");
+
+        const card = document.createElement("div");
+        card.className = "bg-[#1e293b] border border-slate-700/80 hover:border-slate-500 rounded-2xl p-3.5 flex flex-col gap-2 transition";
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-white text-sm sm:text-base leading-snug">${p.name}</h3>
+              <p class="text-xs text-slate-400 mt-0.5">${p.city} · ${p.address}${p._dist != null ? ` · <span class="text-sky-300 font-semibold">${p._dist.toFixed(1)} ק״מ</span>` : ""}</p>
+            </div>
+            <div class="flex flex-wrap justify-end gap-1 shrink-0">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold border ${statusClasses}">${p._status.label}</span>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold border ${kashrutClasses}">${p.kashrutLabel}</span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
+            <span>שעות: <strong class="text-white">${p.hours || "לפי סניף"}</strong></span>
+            <span>מחיר: <strong class="text-white">${p.priceRange}</strong> (${p.priceTier})</span>
+            <span class="text-slate-400 text-[11px]">${p.source}</span>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-1.5 text-xs">
+              <span class="font-bold text-amber-300">⭐ ${r.avg || "—"}</span>
+              <span class="text-slate-400">(${r.count})</span>
+              <button onclick="ratePlace('${p.id}', 5)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold">+5</button>
+              <button onclick="ratePlace('${p.id}', 4)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold">+4</button>
+            </div>
+
+            <div class="flex items-center gap-1.5 text-xs">
+              <a href="${waze}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold">Waze</a>
+              <a href="${gmaps}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold">Maps</a>
+              <button onclick="focusPlace(${p.lat}, ${p.lng})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold">מפה</button>
+              <button onclick="reportPlace('${p.id}', '${p.name.replace(/'/g, "\\'")}', '${p.city.replace(/'/g, "\\'")}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-red-950/60 border border-slate-700 text-slate-300 hover:text-red-300">דווח</button>
+            </div>
+          </div>
+
+          <div class="flex gap-1.5 pt-1 border-t border-slate-700/60">
+            <input id="note_${p.id}" type="text" placeholder="הערת חבר'ה (חניה, שירות, מנה)..."
+              class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500" />
+            <button onclick="addNote('${p.id}')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white">הוסף</button>
+          </div>
+          ${notes.length ? `<div class="bg-slate-950/70 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 flex flex-col gap-0.5">${notes.map(n => `<div>• ${n}</div>`).join("")}</div>` : ""}
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("nearMeBtn").onclick = () => {
+        if (!navigator.geolocation) return showToast("הדפדפן לא תומך במיקום");
+        navigator.geolocation.getCurrentPosition(pos => {
+          userLoc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          document.getElementById("locBadge").textContent = "מיקום פעיל";
+          document.getElementById("sortSelect").value = "distance";
+          if (lMap && !useCanvasFallback) lMap.setView([userLoc.lat, userLoc.lng], 12);
+          else view = { lat: userLoc.lat, lng: userLoc.lng, scale: 500 };
+          showToast("הרשימה מוינה לפי מרחק ממך 📍");
+          render();
+        }, () => showToast("לא ניתנה הרשאת מיקום"));
+      };
+
+      document.getElementById("openNowBtn").onclick = () => {
+        onlyOpenNow = !onlyOpenNow;
+        const btn = document.getElementById("openNowBtn");
+        btn.classList.toggle("bg-emerald-500/20", onlyOpenNow);
+        btn.classList.toggle("border-emerald-400", onlyOpenNow);
+        btn.classList.toggle("text-emerald-300", onlyOpenNow);
+        render();
+      };
+
+      document.getElementById("waExportBtn").onclick = () => {
+        const top5 = currentFiltered.slice(0, 5);
+        const txt = "אופציות גודי (8133):\n" + top5.map((p, i) =>
+          `${i + 1}. ${p.name} (${p.city}) — ${p.kashrutLabel} | ${p.priceRange} | Waze: https://waze.com/ul?q=${encodeURIComponent(p.name + " " + p.city)}&navigate=yes`
+        ).join("\n");
+        const ta = document.createElement("textarea");
+        ta.value = txt;
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+          showToast("הועתקו 5 אופציות לוואטסאפ!");
+        } catch (e) {
+          showToast("לא ניתן להעתיק אוטומטית");
+        }
+        document.body.removeChild(ta);
+      };
+
+      document.getElementById("resetViewBtn").onclick = () => {
+        if (lMap && !useCanvasFallback) lMap.setView([31.85, 34.85], 8);
+        else { view = { lat: 31.85, lng: 34.85, scale: 140 }; drawCanvasMap(); }
+      };
+
+      document.getElementById("toggleFallbackBtn").onclick = () => {
+        if (useCanvasFallback) disableCanvasFallback();
+        else enableCanvasFallback();
+      };
+
+      const canvas = document.getElementById("mapCanvas");
+      canvas.addEventListener("mousedown", e => { drag = { x: e.clientX, y: e.clientY, lat: view.lat, lng: view.lng }; });
+      window.addEventListener("mouseup", () => { drag = null; });
+      window.addEventListener("mousemove", e => {
+        if (!drag || !useCanvasFallback) return;
+        view.lng = drag.lng - (e.clientX - drag.x) / view.scale;
+        view.lat = drag.lat + (e.clientY - drag.y) / (view.scale * 1.15);
+        drawCanvasMap();
+      });
+
+      const fbModal = document.getElementById("fbModal");
+      const openFb = () => {
+        try { document.getElementById("fbConfigInput").value = localStorage.getItem("goodi_proto_fb_config") || ""; } catch (e) {}
+        fbModal.classList.remove("hidden"); fbModal.classList.add("flex");
+      };
+      const closeFb = () => { fbModal.classList.add("hidden"); fbModal.classList.remove("flex"); };
+      document.getElementById("openFbBtn").onclick = openFb;
+      document.getElementById("closeFbBtn").onclick = closeFb;
+      document.getElementById("closeFbX").onclick = closeFb;
+      document.getElementById("saveFbBtn").onclick = () => {
+        const raw = document.getElementById("fbConfigInput").value.trim();
+        try { localStorage.setItem("goodi_proto_fb_config", raw); } catch (e) {}
+        if (raw) { connectFirebase(raw); showToast("מתחבר ל-Firebase Firestore..."); }
+        closeFb();
+      };
+
+      document.querySelectorAll(".cat-chip").forEach(btn => {
+        btn.onclick = () => {
+          activeCategory = btn.getAttribute("data-cat");
+          document.querySelectorAll(".cat-chip").forEach(b => {
+            const isAct = b === btn;
+            b.className = isAct
+              ? "cat-chip px-3 py-1 rounded-full border border-sky-400 bg-sky-500/20 text-sky-300 shrink-0 transition"
+              : "cat-chip px-3 py-1 rounded-full border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 shrink-0 transition";
+          });
+          render();
+        };
+      });
+
+      const rouletteModal = document.getElementById("rouletteModal");
+      const pickRoulette = () => {
+        const pool = currentFiltered.filter(p => p._status.state === "open" || p._status.state === "soon");
+        const source = pool.length ? pool : currentFiltered;
+        if (!source.length) return showToast("אין מסעדות מתאימות לסינון להגרלה");
+        const p = source[Math.floor(Math.random() * source.length)];
+        const waze = "https://waze.com/ul?q=" + encodeURIComponent(p.name + " " + p.address + " " + p.city) + "&navigate=yes";
+        const gmaps = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(p.name + " " + p.address + " " + p.city);
+        document.getElementById("rouletteBody").innerHTML = `
+          <div class="text-xl font-extrabold text-white">${p.name}</div>
+          <div class="text-sm text-slate-300">${p.city} · ${p.address}</div>
+          <div class="text-xs text-amber-300 font-semibold">${p._status.label} · ${p.kashrutLabel} · ${p.priceRange}</div>
+          <div class="flex items-center justify-center gap-2 pt-2">
+            <a href="${waze}" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs">Waze</a>
+            <a href="${gmaps}" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold text-xs">Maps</a>
+            <button onclick="focusPlace(${p.lat}, ${p.lng}); document.getElementById('rouletteModal').classList.add('hidden'); document.getElementById('rouletteModal').classList.remove('flex');" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold text-xs">הצג במפה</button>
+          </div>
+        `;
+        rouletteModal.classList.remove("hidden"); rouletteModal.classList.add("flex");
+      };
+      document.getElementById("rouletteBtn").onclick = pickRoulette;
+      document.getElementById("rouletteAgainBtn").onclick = pickRoulette;
+      document.getElementById("closeRouletteBtn").onclick = () => { rouletteModal.classList.add("hidden"); rouletteModal.classList.remove("flex"); };
+      document.getElementById("closeRouletteX").onclick = () => { rouletteModal.classList.add("hidden"); rouletteModal.classList.remove("flex"); };
+
+      ["searchInput", "kashrutFilter", "priceFilter", "sortSelect"].forEach(id => {
+        document.getElementById(id).addEventListener("input", render);
+        document.getElementById(id).addEventListener("change", render);
+      });
+
+      window.addEventListener("resize", () => {
+        if (useCanvasFallback) drawCanvasMap();
+        else if (lMap) { try { lMap.invalidateSize(); } catch (e) {} }
+      });
+
+      // רינדור מיידי של הרשימה והסטטיסטיקות עוד לפני טעינת הספריות החיצוניות
+      render();
+      initMap();
+      try {
+        const savedFb = localStorage.getItem("goodi_proto_fb_config");
+        if (savedFb) connectFirebase(savedFb);
+      } catch (e) {}
+      setInterval(render, 60000);
+    });
+  </script>
+</body>
+</html>
